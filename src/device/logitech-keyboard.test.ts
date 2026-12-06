@@ -131,3 +131,98 @@ test("Logitech startup settings require readable device colors and preserve both
   await client.command({ kind: "logitechStartupLighting", settings });
   assert.deepEqual(writes, [settings]);
 });
+
+function k400Status(over: { fn?: boolean; disabled?: string[]; natural?: boolean; speed?: number } = {}): KeyboardStatus {
+  return {
+    brand: "Logitech", name: "K400 Plus", firmwareVersion: "22.02", serial: null,
+    logitech: {
+      productId: 0x404d, receiverProductId: 0xc52b, unitId: null, serial: null, transport: [],
+      modelIds: [], firmware: "22.02", battery: null, pollingRateHz: null, supportedPollingRates: [],
+      brightness: null, analog: null, lighting: null, controls: null, wireless: true, verified: false,
+      fnInversion: over.fn ?? false,
+      disabledKeys: { supported: ["capsLock", "scrollLock", "insert", "windows"], disabled: over.disabled ?? [] },
+      touchpad: {
+        gestures: [
+          { id: 45, enabled: over.natural ?? false, canEnable: true, showInUi: true, defaultEnabled: false, persistent: false },
+          { id: 34, enabled: false, canEnable: true, showInUi: true, defaultEnabled: false, persistent: true },
+        ],
+        pointerSpeed: { value: over.speed ?? 256, defaultValue: 256, min: 0x2e, max: 0x1ff },
+      },
+    },
+  } as unknown as KeyboardStatus;
+}
+
+function withMemoryStorage(t: { after(fn: () => void): void }): Map<string, string> {
+  const items = new Map<string, string>();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => { items.set(key, value); } },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+  return items;
+}
+
+test("K400 Plus settings set here are written again when the keyboard reconnects", async (t) => {
+  withMemoryStorage(t);
+  const client = new LogitechKeyboardClient(device);
+  const inner = driverOf(client);
+  let current = k400Status();
+  const writes: string[] = [];
+  let reconnect: () => void = () => undefined;
+  inner.readStatus = async () => current;
+  inner.setFnInversion = async (on: boolean) => { writes.push(`fn ${on}`); current = k400Status({ ...flags(), fn: on }); return on; };
+  inner.setDisabledKeys = async (keys: string[]) => { writes.push(`keys ${keys.join(",")}`); current = k400Status({ ...flags(), disabled: keys }); return keys; };
+  inner.setGesture = async (id: number, on: boolean) => { writes.push(`gesture ${id} ${on}`); if (id === 45) current = k400Status({ ...flags(), natural: on }); return on; };
+  inner.setPointerSpeed = async (value: number) => { writes.push(`speed ${value}`); current = k400Status({ ...flags(), speed: value }); return value; };
+  inner.watchReconnect = (listener: () => void) => { reconnect = listener; return () => { reconnect = () => undefined; }; };
+  function flags() {
+    const state = current.logitech!;
+    return { fn: state.fnInversion ?? false, disabled: [...(state.disabledKeys?.disabled ?? [])], natural: state.touchpad?.gestures[0]?.enabled ?? false, speed: state.touchpad?.pointerSpeed?.value ?? 256 };
+  }
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+  await client.command({ kind: "logitechFnInversion", enabled: true });
+  await client.command({ kind: "logitechDisabledKeys", keys: ["capsLock", "insert"] });
+  await client.command({ kind: "logitechGesture", gesture: 45, enabled: true });
+  await client.command({ kind: "logitechPointerSpeed", value: 0x120 });
+  writes.length = 0;
+
+  const applied: unknown[] = [];
+  const stop = client.watchReconnect(workspace => applied.push(workspace.vendorStatus));
+  await settle();
+  // Already as remembered: nothing is written on connect.
+  assert.deepEqual(writes, []);
+  assert.deepEqual(applied, []);
+
+  // Switched off and on: everything but the persistent gesture 34 is back to default.
+  current = k400Status();
+  reconnect();
+  await settle();
+  assert.deepEqual(writes, ["fn true", "keys capsLock,insert", "gesture 45 true", "speed 288"]);
+  assert.equal(applied.length, 1);
+  assert.equal((applied[0] as KeyboardStatus).logitech?.fnInversion, true);
+
+  stop();
+  writes.length = 0;
+  current = k400Status();
+  reconnect();
+  await settle();
+  assert.deepEqual(writes, []);
+});
+
+test("a keyboard with nothing remembered is left as it is", async (t) => {
+  withMemoryStorage(t);
+  const client = new LogitechKeyboardClient(device);
+  const inner = driverOf(client);
+  const writes: string[] = [];
+  inner.readStatus = async () => k400Status({ fn: true });
+  inner.setFnInversion = async () => { writes.push("fn"); return false; };
+  inner.watchReconnect = () => () => undefined;
+  client.watchReconnect(() => undefined);
+  for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes, []);
+});
