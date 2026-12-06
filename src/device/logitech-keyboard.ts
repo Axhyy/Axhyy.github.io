@@ -59,25 +59,43 @@ export class LogitechKeyboardClient implements KeyboardClient {
   }
 
   /**
-   * Write remembered settings now and again each time the keyboard reconnects,
-   * for keyboards that forget them when switched off. `onApplied` receives the
-   * keyboard's status after anything was written.
+   * Follow the keyboard's wireless link, as the shared receiver does for
+   * LIGHTSPEED mice: `listener(false)` when it switches off or leaves range,
+   * `listener(true)` when it is back. Before reporting it back, settings the
+   * keyboard forgot are written again from memory (the K400 Plus keeps only
+   * gesture 34 when switched off); the same happens once on connect, reported
+   * as online only if anything was written. The host then reads its status.
    */
-  watchReconnect(onApplied: (workspace: Partial<KeyboardWorkspace>) => void): () => void {
+  watchLink(listener: (online: boolean) => void): () => void {
     let stopped = false;
-    const apply = async (): Promise<void> => {
-      if (stopped || !await this.reapplyRemembered()) return;
-      this.initialStatus = null;
-      const vendorStatus = await this.client.readStatus();
-      if (!stopped) onApplied({ vendorStatus });
+    let generation = 0;
+    const reapply = async (): Promise<boolean> => {
+      try {
+        return await this.reapplyRemembered();
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, REAPPLY_RETRY_MS));
+        return await this.reapplyRemembered().catch(() => false);
+      }
     };
-    const run = (): void => {
-      void apply().catch(() => {
-        if (!stopped) setTimeout(() => void apply().catch(() => undefined), REAPPLY_RETRY_MS);
+    const online = (always: boolean): void => {
+      const run = ++generation;
+      void reapply().then((written) => {
+        if (stopped || run !== generation || (!written && !always)) return;
+        this.initialStatus = null;
+        listener(true);
       });
     };
-    const stop = this.client.watchReconnect(run);
-    run();
+    const stop = this.client.watchLink((up) => {
+      if (stopped) return;
+      if (up) {
+        online(true);
+        return;
+      }
+      generation += 1;
+      this.initialStatus = null;
+      listener(false);
+    });
+    online(false);
     return () => {
       stopped = true;
       stop();
