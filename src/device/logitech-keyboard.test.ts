@@ -172,13 +172,13 @@ test("K400 Plus settings set here are written again when the keyboard reconnects
   const inner = driverOf(client);
   let current = k400Status();
   const writes: string[] = [];
-  let reconnect: () => void = () => undefined;
+  let link: (online: boolean) => void = () => undefined;
   inner.readStatus = async () => current;
   inner.setFnInversion = async (on: boolean) => { writes.push(`fn ${on}`); current = k400Status({ ...flags(), fn: on }); return on; };
   inner.setDisabledKeys = async (keys: string[]) => { writes.push(`keys ${keys.join(",")}`); current = k400Status({ ...flags(), disabled: keys }); return keys; };
   inner.setGesture = async (id: number, on: boolean) => { writes.push(`gesture ${id} ${on}`); if (id === 45) current = k400Status({ ...flags(), natural: on }); return on; };
   inner.setPointerSpeed = async (value: number) => { writes.push(`speed ${value}`); current = k400Status({ ...flags(), speed: value }); return value; };
-  inner.watchReconnect = (listener: () => void) => { reconnect = listener; return () => { reconnect = () => undefined; }; };
+  inner.watchLink = (listener: (online: boolean) => void) => { link = listener; return () => { link = () => undefined; }; };
   function flags() {
     const state = current.logitech!;
     return { fn: state.fnInversion ?? false, disabled: [...(state.disabledKeys?.disabled ?? [])], natural: state.touchpad?.gestures[0]?.enabled ?? false, speed: state.touchpad?.pointerSpeed?.value ?? 256 };
@@ -191,27 +191,40 @@ test("K400 Plus settings set here are written again when the keyboard reconnects
   await client.command({ kind: "logitechPointerSpeed", value: 0x120 });
   writes.length = 0;
 
-  const applied: unknown[] = [];
-  const stop = client.watchReconnect(workspace => applied.push(workspace.vendorStatus));
+  const events: boolean[] = [];
+  const stop = client.watchLink(online => events.push(online));
   await settle();
-  // Already as remembered: nothing is written on connect.
+  // Already as remembered: nothing is written on connect, and nothing is reported.
   assert.deepEqual(writes, []);
-  assert.deepEqual(applied, []);
+  assert.deepEqual(events, []);
 
-  // Switched off and on: everything but the persistent gesture 34 is back to default.
+  // Switched off: reported at once, nothing written.
+  link(false);
+  assert.deepEqual(events, [false]);
+  assert.deepEqual(writes, []);
+
+  // Switched on: everything but the persistent gesture 34 is back to default.
   current = k400Status();
-  reconnect();
+  link(true);
   await settle();
   assert.deepEqual(writes, ["fn true", "keys capsLock,insert", "gesture 45 true", "speed 288"]);
-  assert.equal(applied.length, 1);
-  assert.equal((applied[0] as KeyboardStatus).logitech?.fnInversion, true);
+  assert.deepEqual(events, [false, true]);
+  const refreshed = await client.command({ kind: "refresh" });
+  assert.equal(refreshed.vendorStatus?.logitech?.fnInversion, true);
 
-  stop();
+  // Back with nothing forgotten: still reported, so the host reads its status.
   writes.length = 0;
-  current = k400Status();
-  reconnect();
+  link(true);
   await settle();
   assert.deepEqual(writes, []);
+  assert.deepEqual(events, [false, true, true]);
+
+  stop();
+  current = k400Status();
+  link(true);
+  await settle();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(events, [false, true, true]);
 });
 
 test("a keyboard with nothing remembered is left as it is", async (t) => {
@@ -221,8 +234,10 @@ test("a keyboard with nothing remembered is left as it is", async (t) => {
   const writes: string[] = [];
   inner.readStatus = async () => k400Status({ fn: true });
   inner.setFnInversion = async () => { writes.push("fn"); return false; };
-  inner.watchReconnect = () => () => undefined;
-  client.watchReconnect(() => undefined);
+  inner.watchLink = () => () => undefined;
+  const events: boolean[] = [];
+  client.watchLink(online => events.push(online));
   for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(writes, []);
+  assert.deepEqual(events, []);
 });
