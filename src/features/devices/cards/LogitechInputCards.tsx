@@ -4,7 +4,7 @@ import { Keyboard, MousePointer2 } from "lucide-react";
 import * as control from "../../../device/controller";
 import { t, type I18nKey } from "../../../i18n/index";
 import type { InterfaceLocale } from "../../settings/interface-preferences";
-import { StepperSlider, SwitchRow } from "../../../shared/ui";
+import { SliderField, SwitchRow } from "../../../shared/ui";
 
 /**
  * Gestures offered as settings, in display order. Tested on a K400 Plus:
@@ -31,8 +31,11 @@ const KEY_LABELS: Readonly<Record<LogitechDisableKey, I18nKey>> = {
   windows: "kb.logitechDisableWindows",
 };
 
-/** Pointer speed as a percentage of the normal scale factor. */
-const percent = (scale: number): string => `${Math.round(scale * 100 / LOGITECH_POINTER_SCALE_NORMAL)}%`;
+/** Pointer speed in whole percent of the normal scale factor, and back. */
+const toPercent = (scale: number): number => Math.round(scale * 100 / LOGITECH_POINTER_SCALE_NORMAL);
+const toScale = (percent: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, Math.round(percent * LOGITECH_POINTER_SCALE_NORMAL / 100)));
+const percentText = (percent: number): string => `${percent}%`;
 
 export function LogitechInputCards({ locale, busy, status }: { locale: InterfaceLocale; busy: boolean; status: LogitechKeyboardState }): ReactNode {
   const disabledKeys = status.disabledKeys;
@@ -57,11 +60,11 @@ export function LogitechInputCards({ locale, busy, status }: { locale: Interface
     </article> : null}
     {gestures.length || speed ? <article className="setting-card keyboard-workspace-card">
       <div className="setting-heading"><MousePointer2 aria-hidden /><h2>{t(locale, "kb.logitechTouchpad")}</h2></div>
-      {speed ? <StepperSlider id="logitech-pointer-speed" label={t(locale, "kb.logitechPointerSpeed")}
-        value={speed.value} min={speed.min} max={speed.max} step={8}
-        scale={[percent(speed.min), percent(LOGITECH_POINTER_SCALE_NORMAL), percent(speed.max)]}
-        formatValue={percent} disabled={busy}
-        onCommit={value => control.applyKeyboardCommand({ kind: "logitechPointerSpeed", value })} /> : null}
+      {speed ? <SliderField unit="%" id="logitech-pointer-speed" label={t(locale, "kb.logitechPointerSpeed")}
+        value={toPercent(speed.value)} min={toPercent(speed.min)} max={toPercent(speed.max)} step={1}
+        scale={[percentText(toPercent(speed.min)), "100%", percentText(toPercent(speed.max))]}
+        formatValue={percentText} disabled={busy}
+        onCommit={percent => control.applyKeyboardCommand({ kind: "logitechPointerSpeed", value: toScale(percent, speed.min, speed.max) })} /> : null}
       {gestures.map(gesture => <SwitchRow key={gesture.id} label={t(locale, GESTURE_LABELS.get(gesture.id)!)} disabled={busy}
         value={INVERTED_GESTURES.has(gesture.id) ? !gesture.enabled : gesture.enabled}
         onChange={on => void control.applyKeyboardCommand({
