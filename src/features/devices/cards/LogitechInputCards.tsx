@@ -60,11 +60,11 @@ export function LogitechInputCards({ locale, busy, status }: { locale: Interface
     </article> : null}
     {gestures.length || speed ? <article className="setting-card keyboard-workspace-card">
       <div className="setting-heading"><MousePointer2 aria-hidden /><h2>{t(locale, "kb.logitechTouchpad")}</h2></div>
-      {speed ? <SliderField unit="%" id="logitech-pointer-speed" label={t(locale, "kb.logitechPointerSpeed")}
+      {speed ? <div className="logitech-pointer-speed"><SliderField unit="%" id="logitech-pointer-speed" label={t(locale, "kb.logitechPointerSpeed")}
         value={toPercent(speed.value)} min={toPercent(speed.min)} max={toPercent(speed.max)} step={1}
         scale={[percentText(toPercent(speed.min)), "100%", percentText(toPercent(speed.max))]}
         formatValue={percentText} disabled={busy}
-        onCommit={percent => control.applyKeyboardCommand({ kind: "logitechPointerSpeed", value: toScale(percent, speed.min, speed.max) })} /> : null}
+        onCommit={percent => control.applyKeyboardCommand({ kind: "logitechPointerSpeed", value: toScale(percent, speed.min, speed.max) })} /></div> : null}
       {gestures.map(gesture => <SwitchRow key={gesture.id} label={t(locale, GESTURE_LABELS.get(gesture.id)!)} disabled={busy}
         value={INVERTED_GESTURES.has(gesture.id) ? !gesture.enabled : gesture.enabled}
         onChange={on => void control.applyKeyboardCommand({
