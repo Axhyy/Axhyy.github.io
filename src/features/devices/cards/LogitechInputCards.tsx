@@ -36,6 +36,21 @@ const toPercent = (scale: number): number => Math.round(scale * 100 / LOGITECH_P
 const toScale = (percent: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, Math.round(percent * LOGITECH_POINTER_SCALE_NORMAL / 100)));
 const percentText = (percent: number): string => `${percent}%`;
+/**
+ * The slider puts normal speed (100%) in the middle: the left half covers
+ * the minimum to 100%, the right half 100% to the maximum. Dragging within
+ * 4% of 100% snaps to it; the buttons and typed values do not snap.
+ */
+const POINTER_SNAP_PERCENT = 4;
+function pointerTrack(min: number, max: number): { toPosition: (value: number) => number; fromPosition: (position: number) => number } {
+  return {
+    toPosition: value => value <= 100 ? (value - min) / (100 - min) / 2 : 0.5 + (value - 100) / (max - 100) / 2,
+    fromPosition: (position) => {
+      const value = Math.round(position <= 0.5 ? min + position * 2 * (100 - min) : 100 + (position - 0.5) * 2 * (max - 100));
+      return Math.abs(value - 100) <= POINTER_SNAP_PERCENT ? 100 : value;
+    },
+  };
+}
 /** A typed percentage such as "150" or "150%"; the slider clamps it to the range. */
 const parsePercent = (text: string): number | null => {
   const value = Number(text.replace("%", "").replace(",", ".").trim());
@@ -69,6 +84,8 @@ export function LogitechInputCards({ locale, busy, status }: { locale: Interface
         value={toPercent(speed.value)} min={toPercent(speed.min)} max={toPercent(speed.max)} step={1}
         scale={[percentText(toPercent(speed.min)), "100%", percentText(toPercent(speed.max))]}
         formatValue={percentText} disabled={busy} parseReadout={parsePercent}
+        track={toPercent(speed.min) < 100 && toPercent(speed.max) > 100 ? pointerTrack(toPercent(speed.min), toPercent(speed.max)) : undefined}
+        scaleAt={[toPercent(speed.min), 100, toPercent(speed.max)]}
         onCommit={percent => control.applyKeyboardCommand({ kind: "logitechPointerSpeed", value: toScale(percent, speed.min, speed.max) })} /> : null}
       {gestures.map(gesture => <SwitchRow key={gesture.id} label={t(locale, GESTURE_LABELS.get(gesture.id)!)} disabled={busy}
         value={INVERTED_GESTURES.has(gesture.id) ? !gesture.enabled : gesture.enabled}
