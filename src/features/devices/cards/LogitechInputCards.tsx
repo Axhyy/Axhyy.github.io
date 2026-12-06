@@ -7,7 +7,9 @@ import type { InterfaceLocale } from "../../settings/interface-preferences";
 import { StepperSlider, SwitchRow } from "../../../shared/ui";
 
 /**
- * Gestures offered as settings, in display order. Tested on a K400 Plus:
+ * Gestures offered as settings, in display order, named as in Logitech
+ * Options' Point and scroll tab (scroll direction "Content tracks fingers",
+ * Vertical and Horizontal scrolling). Tested on a K400 Plus:
  * the individual tap gestures (1, 2, 10, 30) toggle without effect (the
  * firmware does not flag them for a UI), and the edge swipes (64–67) and
  * pinch zoom (84) are Windows 8 charms that current Windows ignores. Tapping
