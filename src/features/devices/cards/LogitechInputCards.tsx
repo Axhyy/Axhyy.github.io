@@ -20,6 +20,8 @@ const GESTURE_LABELS: ReadonlyMap<number, I18nKey> = new Map([
   [34, "kb.logitechGestureFnClick"],
 ]);
 const GESTURE_ORDER = [...GESTURE_LABELS.keys()];
+/** Gesture 34 is Fn + click suppression: enabled turns tapping off, so its switch shows the opposite. */
+const INVERTED_GESTURES: ReadonlySet<number> = new Set([34]);
 
 const KEY_LABELS: Readonly<Record<LogitechDisableKey, I18nKey>> = {
   capsLock: "kb.logitechDisableCapsLock",
@@ -61,8 +63,10 @@ export function LogitechInputCards({ locale, busy, status }: { locale: Interface
         formatValue={percent} disabled={busy}
         onCommit={value => control.applyKeyboardCommand({ kind: "logitechPointerSpeed", value })} /> : null}
       {gestures.map(gesture => <SwitchRow key={gesture.id} label={t(locale, GESTURE_LABELS.get(gesture.id)!)} disabled={busy}
-        value={gesture.enabled}
-        onChange={enabled => void control.applyKeyboardCommand({ kind: "logitechGesture", gesture: gesture.id, enabled })} />)}
+        value={INVERTED_GESTURES.has(gesture.id) ? !gesture.enabled : gesture.enabled}
+        onChange={on => void control.applyKeyboardCommand({
+          kind: "logitechGesture", gesture: gesture.id, enabled: INVERTED_GESTURES.has(gesture.id) ? !on : on,
+        })} />)}
       {anyVolatile ? <p className="setting-note">{t(locale, "kb.logitechTouchpadVolatile")}</p> : null}
     </article> : null}
   </>;
