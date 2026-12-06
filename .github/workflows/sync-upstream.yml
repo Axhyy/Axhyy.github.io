@@ -1,0 +1,112 @@
+# Site repo only: merge OpenMouse-Project/openmouse main into main every day,
+# keeping this copy's own commits (K400 settings, reapply on reconnect), and
+# move the keyboard driver to the newest commit of the keyboard-protocol fork.
+# Pushes and redeploys only when the result builds and its tests pass;
+# otherwise opens (or comments on) an issue and leaves main untouched.
+name: Sync upstream
+
+on:
+  schedule:
+    # After the keyboard-protocol fork's own sync at 05:23.
+    - cron: "53 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/OpenMouse-Project/openmouse.git
+  # The fork of @openmouse/keyboard-protocol that carries the K400 work.
+  KEYBOARD_PROTOCOL: github:${{ github.repository_owner }}/keyboard-protocol#main
+
+jobs:
+  sync:
+    if: github.repository != 'OpenMouse-Project/openmouse'
+    runs-on: ubuntu-latest
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          # The default token cannot push upstream changes to .github/workflows.
+          # Add a SYNC_TOKEN secret (a token with the workflow scope) if a sync
+          # fails for that reason.
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Merge upstream main
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "$UPSTREAM" main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Already up to date with upstream."
+            exit 0
+          fi
+          if ! git merge --no-edit -m "chore(site): merge upstream main" FETCH_HEAD; then
+            conflicts=$(git diff --name-only --diff-filter=U)
+            # Upstream bumps its pinned driver often; this copy points the
+            # dependency at the fork instead, so take upstream's manifests and
+            # point the dependency at the fork again below.
+            if [ -n "$conflicts" ] && ! echo "$conflicts" | grep -qvE '^(package\.json|package-lock\.json)$'; then
+              git checkout --theirs package.json package-lock.json
+              git add package.json package-lock.json
+              git -c core.editor=true merge --continue
+            else
+              git merge --abort
+              echo "reason=merge conflict in: $(echo "$conflicts" | paste -sd ', ')" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          fi
+
+      - name: Use the newest keyboard-protocol fork
+        run: |
+          npm install --save-exact "@openmouse/keyboard-protocol@$KEYBOARD_PROTOCOL"
+          git add package.json package-lock.json
+          git diff --cached --quiet || git commit -m "chore(site): update the keyboard-protocol fork"
+
+      - name: Check the result
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Push
+        id: push
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+            echo "Nothing new to publish."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          else
+            git push origin HEAD:main
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report a failed sync
+        if: failure()
+        run: |
+          title="Upstream sync failed"
+          body="The daily upstream sync stopped: ${{ steps.merge.outputs.reason || 'the merged tree did not build or pass its tests' }}. main was not changed and the site was not redeployed. If the push was refused because upstream changed a workflow file, add a SYNC_TOKEN secret with the workflow scope and run this again. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
+
+  deploy:
+    needs: sync
+    if: needs.sync.outputs.pushed == 'true'
+    uses: ./.github/workflows/pages.yml

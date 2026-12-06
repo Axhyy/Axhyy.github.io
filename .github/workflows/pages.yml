@@ -1,0 +1,59 @@
+# Site repo only: build this copy of OpenMouse Control and publish it to
+# GitHub Pages. Runs on pushes to main, by hand, and after a daily upstream
+# sync (a push made with the default token does not start other workflows).
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository != 'OpenMouse-Project/openmouse'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Mark the page as this fork
+        run: |
+          sed -i \
+            -e 's|<title>OpenMouse Control</title>|<title>OpenMouse Control (${{ github.repository_owner }} fork)</title>|' \
+            -e 's|content="https://control.openmouse.app/"|content="https://${{ github.repository_owner }}.github.io/"|' \
+            dist/index.html
+          grep -q "${{ github.repository_owner }} fork" dist/index.html
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
