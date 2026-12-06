@@ -204,11 +204,6 @@
 .beast-g-fw-body > .fw-details { margin: 0; padding: 8px 18px 12px; border-top: 1px solid var(--line-1); }
 .beast-g-fw-body > .fw-details ul { padding-inline-start: 18px; line-height: 1.5; }
 
-/* Logitech pointer speed: the % box sits on the slider row with its unit after it. The offset is the
-   slider head (19px) plus the stepper gap (6px), less half the box's extra height over the 28px row. */
-.logitech-pointer-speed > .slider-field { align-items: start; }
-.logitech-pointer-speed .slider-field-input { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-top: 23px; }
-.logitech-pointer-speed .slider-field-input > span { order: 1; }
 :is(#device-debug-details, #logitech-device-details) .setting-card { padding: 0; background: none; box-shadow: none; gap: 16px; }
 .device-debug-overview, #logitech-detail-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
 :is(.device-debug-overview, #logitech-detail-list) > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-width: 0; padding-block: 10px; border-top: 1px solid var(--line-1); }

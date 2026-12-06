@@ -334,6 +334,7 @@ export function StepperSlider({
   disabled,
   pendingKey,
   onCommit,
+  parseReadout,
 }: {
   id: string;
   label: string;
@@ -353,9 +354,17 @@ export function StepperSlider({
   disabled?: boolean;
   pendingKey?: string;
   onCommit: (next: number) => void | Promise<void>;
+  /**
+   * Makes the readout an in-place field: it still follows the slider live,
+   * and clicking it lets the user type a value. Returns the value to commit
+   * for the typed text, or null to keep the current one.
+   */
+  parseReadout?: (text: string) => number | null;
 }): ReactNode {
   const __uiLocale = useUiLocale();
   const [dragging, setDragging] = useState<number | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
+  const cancelTyped = useRef(false);
   const input = useRef<HTMLInputElement | null>(null);
   const pending = useRef(false);
   const revision = useRef(0);
@@ -409,7 +418,31 @@ export function StepperSlider({
           <span>{displayText(__uiLocale, label)}</span>
           {badge ? <em className="stepper-slider-badge">{displayText(__uiLocale, badge)}</em> : null}
         </span>
-        <output id={`${id}-value`} htmlFor={id}>{displayText(__uiLocale, shownText)}</output>
+        {parseReadout ? (
+          <input
+            id={`${id}-value`}
+            className="stepper-slider-readout"
+            type="text"
+            inputMode="decimal"
+            aria-label={displayText(__uiLocale, label)}
+            disabled={disabled}
+            value={typed ?? displayText(__uiLocale, shownText)}
+            onFocus={(event) => { setTyped(event.currentTarget.value); event.currentTarget.select(); }}
+            onChange={(event) => setTyped(event.currentTarget.value)}
+            onBlur={() => {
+              const next = typed === null || cancelTyped.current ? null : parseReadout(typed);
+              cancelTyped.current = false;
+              setTyped(null);
+              if (next !== null && next !== value) commit(next);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== "Escape") return;
+              event.preventDefault();
+              cancelTyped.current = event.key === "Escape";
+              event.currentTarget.blur();
+            }}
+          />
+        ) : <output id={`${id}-value`} htmlFor={id}>{displayText(__uiLocale, shownText)}</output>}
       </div>
       <div className="stepper-slider-inputs">
         <button
