@@ -1,8 +1,8 @@
 # Site repo only: merge OpenMouse-Project/openmouse main into main every day,
-# keeping this copy's own commits (K400 settings, reapply on reconnect), and
-# move the keyboard driver to the newest commit of the keyboard-protocol fork.
-# Pushes and redeploys only when the result builds and its tests pass;
-# otherwise opens (or comments on) an issue and leaves main untouched.
+# keeping this copy's own commits (K400 settings, reapply on reconnect), then
+# build and test it with the keyboard-protocol fork and redeploy the site.
+# Pushes only when the result builds and its tests pass; otherwise opens (or
+# comments on) an issue and leaves main and the site untouched.
 name: Sync upstream
 
 on:
@@ -21,18 +21,12 @@ concurrency:
   group: sync-upstream
   cancel-in-progress: false
 
-env:
-  UPSTREAM: https://github.com/OpenMouse-Project/openmouse.git
-  # The fork of @openmouse/keyboard-protocol that carries the K400 work.
-  KEYBOARD_PROTOCOL: github:${{ github.repository_owner }}/keyboard-protocol#main
-
 jobs:
   sync:
     if: github.repository != 'OpenMouse-Project/openmouse'
     runs-on: ubuntu-latest
-    outputs:
-      pushed: ${{ steps.push.outputs.pushed }}
     env:
+      UPSTREAM: https://github.com/OpenMouse-Project/openmouse.git
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -43,11 +37,6 @@ jobs:
           # Add a SYNC_TOKEN secret (a token with the workflow scope) if a sync
           # fails for that reason.
           token: ${{ secrets.SYNC_TOKEN || github.token }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
 
       - name: Merge upstream main
         id: merge
@@ -60,42 +49,34 @@ jobs:
             exit 0
           fi
           if ! git merge --no-edit -m "chore(site): merge upstream main" FETCH_HEAD; then
-            conflicts=$(git diff --name-only --diff-filter=U)
-            # Upstream bumps its pinned driver often; this copy points the
-            # dependency at the fork instead, so take upstream's manifests and
-            # point the dependency at the fork again below.
-            if [ -n "$conflicts" ] && ! echo "$conflicts" | grep -qvE '^(package\.json|package-lock\.json)$'; then
-              git checkout --theirs package.json package-lock.json
-              git add package.json package-lock.json
-              git -c core.editor=true merge --continue
-            else
-              git merge --abort
-              echo "reason=merge conflict in: $(echo "$conflicts" | paste -sd ', ')" >> "$GITHUB_OUTPUT"
-              exit 1
-            fi
+            conflicts=$(git diff --name-only --diff-filter=U | paste -sd ', ')
+            git merge --abort
+            echo "reason=merge conflict in: $conflicts" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
 
-      - name: Use the newest keyboard-protocol fork
-        run: |
-          npm install --save-exact "@openmouse/keyboard-protocol@$KEYBOARD_PROTOCOL"
-          git add package.json package-lock.json
-          git diff --cached --quiet || git commit -m "chore(site): update the keyboard-protocol fork"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - uses: ./.github/actions/keyboard-protocol-fork
+        with:
+          repository: ${{ github.repository_owner }}/keyboard-protocol
 
       - name: Check the result
         run: |
-          npm ci
           npm run build
           npm test
 
       - name: Push
-        id: push
         run: |
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
-            echo "Nothing new to publish."
-            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "No upstream changes; redeploying for any keyboard-protocol fork changes."
           else
             git push origin HEAD:main
-            echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Report a failed sync
@@ -108,5 +89,4 @@ jobs:
 
   deploy:
     needs: sync
-    if: needs.sync.outputs.pushed == 'true'
     uses: ./.github/workflows/pages.yml

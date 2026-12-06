@@ -33,6 +33,11 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - uses: ./.github/actions/keyboard-protocol-fork
+        with:
+          repository: ${{ github.repository_owner }}/keyboard-protocol
+
       - run: npm run build
 
       - name: Mark the page as this fork

@@ -1,0 +1,42 @@
+# Site repo only. Builds a fork of @openmouse/keyboard-protocol and puts it in
+# place of the version upstream pins, after `npm ci`. package.json and the
+# lockfile stay exactly as upstream has them, so upstream's frequent driver
+# bumps never conflict with this copy. The driver has no runtime dependencies,
+# so replacing its folder is the whole install.
+name: Use the keyboard-protocol fork
+description: Build a keyboard-protocol fork and swap it into node_modules.
+
+inputs:
+  repository:
+    description: owner/name of the keyboard-protocol fork
+    required: true
+  ref:
+    description: Branch or commit to build
+    default: main
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        path: .keyboard-protocol-fork
+
+    - name: Build and swap in the fork
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd .keyboard-protocol-fork
+        npm ci
+        npm run build
+        tarball=$(npm pack --silent)
+        commit=$(git rev-parse --short HEAD)
+        cd ..
+        target=node_modules/@openmouse/keyboard-protocol
+        test -d "$target" || { echo "Run npm ci first."; exit 1; }
+        rm -rf "$target"
+        mkdir -p "$target"
+        tar -xzf ".keyboard-protocol-fork/$tarball" -C "$target" --strip-components=1
+        rm -rf .keyboard-protocol-fork
+        echo "Using ${{ inputs.repository }}@$commit (package $(node -p "require('./$target/package.json').version"))"
