@@ -7,9 +7,7 @@ import type { InterfaceLocale } from "../../settings/interface-preferences";
 import { StepperSlider, SwitchRow } from "../../../shared/ui";
 
 /**
- * Gestures offered as settings, in display order, named as in Logitech
- * Options' Point and scroll tab (scroll direction "Content tracks fingers",
- * Vertical and Horizontal scrolling). Tested on a K400 Plus:
+ * Gestures offered as settings, in display order. Tested on a K400 Plus:
  * the individual tap gestures (1, 2, 10, 30) toggle without effect (the
  * firmware does not flag them for a UI), and the edge swipes (64–67) and
  * pinch zoom (84) are Windows 8 charms that current Windows ignores. Tapping
@@ -45,11 +43,12 @@ export function LogitechInputCards({ locale, busy, status }: { locale: Interface
     {disabledKeys?.supported.length ? <article className="setting-card keyboard-workspace-card">
       <div className="setting-heading"><Keyboard aria-hidden /><h2>{t(locale, "kb.logitechDisableKeys")}</h2></div>
       {disabledKeys.supported.map(key => {
-        const disabled = disabledKeys.disabled.includes(key);
-        return <SwitchRow key={key} label={t(locale, KEY_LABELS[key])} disabled={busy} value={disabled}
-          onChange={off => void control.applyKeyboardCommand({
+        // On means the key works; off means the keyboard ignores it.
+        const enabled = !disabledKeys.disabled.includes(key);
+        return <SwitchRow key={key} label={t(locale, KEY_LABELS[key])} disabled={busy} value={enabled}
+          onChange={on => void control.applyKeyboardCommand({
             kind: "logitechDisabledKeys",
-            keys: off ? [...disabledKeys.disabled, key] : disabledKeys.disabled.filter(entry => entry !== key),
+            keys: on ? disabledKeys.disabled.filter(entry => entry !== key) : [...disabledKeys.disabled, key],
           })} />;
       })}
       <p className="setting-note">{t(locale, "kb.logitechDisableKeysVolatile")}</p>
